@@ -118,8 +118,12 @@ Set in `linux/run-victory.sh`, each overridable from the environment:
 
 ### AMD fixes
 
-- The 64-bit compare fix (the two dwords came out swapped on RDNA hardware).
-- The `v_mad_u64_u32` carry fix.
+- 64-bit integer compares (`v_cmp_*_i64/u64`) are done on their two dwords
+  (fxceless/victory-fork #1506, a backport of Marvisak/VIctory#1599): AMD's
+  shader compiler answered ordered 64-bit compares wrongly when the two
+  operands shared a register.
+- The carry of `v_mad_u64_u32` is compared on dwords the same way
+  (fxceless/victory-fork #1507), for the same AMD compiler behaviour.
 
 ### Engine detail switches (opt-in, from upstream PR #3817)
 
