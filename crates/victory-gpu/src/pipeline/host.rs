@@ -1225,6 +1225,13 @@ mod tests {
             eprintln!("no host depth bounds support; skipped");
             return;
         }
+        // WARP reports `DepthBoundsTestSupported` but draws fragments outside
+        // the bounds anyway (the first draw below comes out 255, not 0): the
+        // software adapter is the only device on GitHub's Windows runners.
+        if let Some(name) = host.software_adapter() {
+            eprintln!("the host device is the software adapter ({name}), which does not apply depth bounds; skipped");
+            return;
+        }
         let Some(dxc) = dxc() else {
             eprintln!("no PC dxc.exe; skipped");
             return;

@@ -31,6 +31,8 @@
 #                         and built-for-proton-version in it)
 #   VICTORY_EXTRA_LIBS    more library folders for LD_LIBRARY_PATH
 #   VICTORY_BENCH_DIR     set by bench/bench.sh: a prefix, data and cache of its own
+#   VICTORY_DRY_RUN=1     print the settings resolved below and exit before
+#                         anything is started (no display, wineserver or Proton)
 set -eu
 
 # Steam injects its overlay through LD_PRELOAD and its runtime through
@@ -51,6 +53,7 @@ GAME="$VICTORY_GAME_DIR/game_scarlett_master.exe"
 mkdir -p "$VICTORY_HOME/prefix" "$VICTORY_HOME/cache" "$VICTORY_HOME/data"
 
 # A Linux path as Wine sees it (drive Z: is the Linux root).
+# shellcheck disable=SC1003 # '\\' is tr's backslash, not an escaped quote
 winpath() { printf 'Z:%s' "$1" | tr / '\\'; }
 
 # The play build (build-play.sh: release, no `diagnostics`, ~5-8 % faster than
@@ -67,24 +70,24 @@ VICTORY="${VICTORY_EXE:-$VICTORY}"
 # joined in parts, uploads ahead (benchmark: steady 24 -> 30 fps, no 1-2 s
 # freezes after loading). Each can be turned off from the environment:
 # VICTORY_THIN=0, VICTORY_CARD_BUFFERS_MIN_KB= (empty).
-export VICTORY_WINESERVER=${VICTORY_WINESERVER-0}
+export VICTORY_WINESERVER="${VICTORY_WINESERVER-0}"
 VICTORY_VKD3D=${VICTORY_VKD3D-}
-export VICTORY_THIN=${VICTORY_THIN-1} VICTORY_JOIN_PARTS=${VICTORY_JOIN_PARTS-8} VICTORY_UPLOAD_AHEAD=${VICTORY_UPLOAD_AHEAD-1}
-export VICTORY_CARD_BUFFERS_MIN_KB=${VICTORY_CARD_BUFFERS_MIN_KB-64}
+export VICTORY_THIN="${VICTORY_THIN-1}" VICTORY_JOIN_PARTS="${VICTORY_JOIN_PARTS-8}" VICTORY_UPLOAD_AHEAD="${VICTORY_UPLOAD_AHEAD-1}"
+export VICTORY_CARD_BUFFERS_MIN_KB="${VICTORY_CARD_BUFFERS_MIN_KB-64}"
 # The title's faulting stores done beside the guards: +2.8 % steady, but faces
 # break (teeth through lips, a "zombie" mouth). Off; =1 turns it on.
-export VICTORY_STORE_BESIDE=${VICTORY_STORE_BESIDE-0}
+export VICTORY_STORE_BESIDE="${VICTORY_STORE_BESIDE-0}"
 # Textures stop at 80 % of the card (default 90), which leaves room for the
 # desktop, the compositor and anything else sharing the card.
-export VICTORY_TEXTURE_ROOM_PERCENT=${VICTORY_TEXTURE_ROOM_PERCENT-80}
+export VICTORY_TEXTURE_ROOM_PERCENT="${VICTORY_TEXTURE_ROOM_PERCENT-80}"
 # 4 list-translating threads (default 8: with the title's 8 workers and our other
 # pools that is more threads than most CPUs have) and 2 GB of windows of title
 # memory in GPU-visible upload memory the CPU writes through the bus (GPU work
 # 17.6 -> 15.5 ms a frame). Together about +3 % steady (30.2 vs 29.2 fps over 8
 # runs), image run clean. VICTORY_THIN_THREADS=8 and VICTORY_WINDOWS_BAR_MB=0
 # turn them off.
-export VICTORY_THIN_THREADS=${VICTORY_THIN_THREADS-4}
-export VICTORY_WINDOWS_BAR_MB=${VICTORY_WINDOWS_BAR_MB-2048}
+export VICTORY_THIN_THREADS="${VICTORY_THIN_THREADS-4}"
+export VICTORY_WINDOWS_BAR_MB="${VICTORY_WINDOWS_BAR_MB-2048}"
 
 # VICTORY_VKD3D=<folder with d3d12.dll and d3d12core.dll>: another vkd3d-proton
 # than Proton's (which Proton copies into the prefix at every start). A copy of
@@ -131,23 +134,34 @@ if [ -n "${VICTORY_EXTRA_LIBS:-}" ]; then export LD_LIBRARY_PATH="$VICTORY_EXTRA
 # --- The settings this fork plays with (as upstream's scripts/play.ps1) ------
 export VICTORY_TEXTURE_NO_WAIT=1 VICTORY_RELAY=2 VICTORY_WIDE_BACK=1 VICTORY_CARD_REHASH_RUNS=1
 export VICTORY_JOIN_COPIES=1 VICTORY_INDIRECT_WINDOW=1 VICTORY_RELAY_COPY=1 VICTORY_CARD_STEPS=2
-export VICTORY_INDIRECT_BATCH=2 VICTORY_MAP_THREADS=${VICTORY_MAP_THREADS-1} VICTORY_TITLE_PRIORITIES=0 VICTORY_CARD_AWAKE=1
+export VICTORY_INDIRECT_BATCH=2 VICTORY_MAP_THREADS="${VICTORY_MAP_THREADS-1}" VICTORY_TITLE_PRIORITIES=0 VICTORY_CARD_AWAKE=1
 export VICTORY_SHOW_AFTER=1 VICTORY_AMBIENT=0.8 VICTORY_D3D12_DRED=light
-export VICTORY_UNDER_WIDE=${VICTORY_UNDER_WIDE-0} VICTORY_LAND_ECHO=${VICTORY_LAND_ECHO-0}
+export VICTORY_UNDER_WIDE="${VICTORY_UNDER_WIDE-0}" VICTORY_LAND_ECHO="${VICTORY_LAND_ECHO-0}"
 # The title renders to this output size itself; the frame interval lets it go
 # above 30 fps where it can (menus and videos reach 60; the game's clock stays right).
-export VICTORY_OUTPUT=${VICTORY_OUTPUT-1920x1080} VICTORY_FRAME_INTERVAL_MS=${VICTORY_FRAME_INTERVAL_MS-16.667} VICTORY_KBM_GTA=1
+export VICTORY_OUTPUT="${VICTORY_OUTPUT-1920x1080}" VICTORY_FRAME_INTERVAL_MS="${VICTORY_FRAME_INTERVAL_MS-16.667}" VICTORY_KBM_GTA=1
 # Scripted key presses through the start screens (frame:key, ...); empty for none.
-export VICTORY_KEYS=${VICTORY_KEYS-10:Enter,12:Enter,14:Enter}
+export VICTORY_KEYS="${VICTORY_KEYS-10:Enter,12:Enter,14:Enter}"
 export VICTORY_PLANES=0
 # Frames waited their whole 500 ms pipeline budget (450-500 ms/frame) for pipelines
 # no worker was making; draws without a pipeline are dropped either way.
-export VICTORY_PIPELINE_WAIT_MS=${VICTORY_PIPELINE_WAIT_MS-0}
+export VICTORY_PIPELINE_WAIT_MS="${VICTORY_PIPELINE_WAIT_MS-0}"
+
+# VICTORY_DRY_RUN=1: what would be started, and with what; nothing is.
+if [ "${VICTORY_DRY_RUN:-0}" = 1 ]; then
+    echo "proton=$PROTON"
+    echo "victory=$VICTORY"
+    echo "game=$GAME"
+    echo "console=${VICTORY_CONSOLE:-series-x}"
+    echo "prefix=$STEAM_COMPAT_DATA_PATH"
+    env | grep -E '^(VICTORY_|WINEDLLOVERRIDES=)' | LC_ALL=C sort
+    exit 0
+fi
 
 # No display (headless runs such as the benchmark): a headless weston with
 # Xwayland for the length of the run. Needs weston installed.
 if [ -z "${DISPLAY:-}" ] || [ ! -S "/tmp/.X11-unix/X${DISPLAY#:}" ]; then
-    export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+    export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
     export WAYLAND_DISPLAY=wayland-victory
     before=$(ls /tmp/.X11-unix 2>/dev/null || true)
     weston --backend=headless --renderer=gl --width=1920 --height=1080 \
@@ -165,6 +179,7 @@ if [ -z "${DISPLAY:-}" ] || [ ! -S "/tmp/.X11-unix/X${DISPLAY#:}" ]; then
         fi
         sleep 0.1
         for s in $(ls /tmp/.X11-unix 2>/dev/null || true); do
+            # shellcheck disable=SC2086,SC2116 # unquoted on purpose: the echo joins the listing's lines with spaces
             case " $(echo $before) " in *" $s "*) ;; *) xsock=$s ;; esac
         done
     done

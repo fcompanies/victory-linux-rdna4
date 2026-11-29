@@ -1,0 +1,49 @@
+name: MSVC cross toolchain
+description: >
+  clang and lld-link from apt and the MSVC CRT and Windows SDK libraries from
+  xwin (cached), then the environment of linux/build-play.sh's recipe for
+  x86_64-pc-windows-msvc.
+
+runs:
+  using: composite
+  steps:
+    - name: clang and lld
+      shell: bash
+      run: |
+        sudo apt-get update -q
+        sudo apt-get install -y -q --no-install-recommends clang lld
+        command -v lld-link clang
+
+    - name: Cache the xwin output
+      id: xwin-cache
+      uses: actions/cache@v4
+      with:
+        path: ~/.xwin
+        # Bump the suffix to fetch the CRT and SDK again.
+        key: xwin-${{ env.XWIN_VERSION }}-x86_64-v1
+
+    - name: xwin splat
+      if: steps.xwin-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        name="xwin-$XWIN_VERSION-x86_64-unknown-linux-musl"
+        cd "$RUNNER_TEMP"
+        curl -fsSLO "https://github.com/Jake-Shadle/xwin/releases/download/$XWIN_VERSION/$name.tar.gz"
+        echo "$XWIN_SHA256  $name.tar.gz" | sha256sum -c -
+        tar xzf "$name.tar.gz"
+        "./$name/xwin" --accept-license splat --output "$HOME/.xwin"
+        rm -rf "$HOME/.xwin/.xwin-cache"
+
+    - name: Cross environment
+      shell: bash
+      run: |
+        x="$HOME/.xwin"
+        for d in crt/lib/x86_64 sdk/lib/um/x86_64 sdk/lib/ucrt/x86_64; do
+          test -d "$x/$d" || { echo "::error::xwin output lacks $d"; exit 1; }
+        done
+        {
+          echo "CARGO_FEATURE_PURE=1"
+          echo "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=lld-link"
+          echo "RUSTFLAGS=-L native=$x/crt/lib/x86_64 -L native=$x/sdk/lib/um/x86_64 -L native=$x/sdk/lib/ucrt/x86_64"
+        } >> "$GITHUB_ENV"

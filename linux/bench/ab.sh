@@ -21,6 +21,7 @@ for arm in "$@"; do
     echo "== $label: $assignments"
     # shellcheck disable=SC2086
     env $assignments "$HERE/bench.sh" "$label" "$secs" > /dev/null 2>&1
+    # shellcheck disable=SC2012 # run folders are named by date: the last in ls order is the newest
     run=$(ls -d "$B"/runs/*-"$label" | tail -1)
     runs="$runs $run"
     sleep 10

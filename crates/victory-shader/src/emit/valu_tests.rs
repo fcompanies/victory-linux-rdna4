@@ -205,6 +205,30 @@ fn build_cs(body: &[u32], threads: u32, lds_bytes: u32) -> HostShader {
 /// modules take this lock too.
 pub(super) static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// Whether no D3D12 device is to be expected at all: this process runs under
+/// Wine (ntdll exports `wine_get_version`) and the CI's Wine job, on a machine
+/// without a GPU, says so with `VICTORY_TEST_UNDER_WINE=1`. Windows always
+/// has WARP, the software adapter, so there a test that finds no device still
+/// fails; Wine has no WARP. Both are needed: the variable alone (on Windows)
+/// or Wine alone (a local run, which has the GPU) changes nothing.
+pub(super) fn no_device_under_wine() -> bool {
+    #[link(name = "kernel32", kind = "raw-dylib")]
+    unsafe extern "system" {
+        fn GetModuleHandleA(name: *const u8) -> *mut std::ffi::c_void;
+        fn GetProcAddress(module: *mut std::ffi::c_void, name: *const u8) -> *mut std::ffi::c_void;
+    }
+    std::env::var_os("VICTORY_TEST_UNDER_WINE").is_some_and(|v| v == "1")
+        // SAFETY: NUL-terminated names; ntdll is loaded in every process.
+        && unsafe {
+            let ntdll = GetModuleHandleA(c"ntdll.dll".as_ptr().cast());
+            !ntdll.is_null() && !GetProcAddress(ntdll, c"wine_get_version".as_ptr().cast()).is_null()
+        }
+}
+
+/// What a test skipped by [`no_device_under_wine`] prints.
+pub(super) const NO_DEVICE_UNDER_WINE: &str =
+    "no D3D12 device under Wine on a machine without a GPU (Wine has no WARP); skipped";
+
 /// Runs `shader` on every available SM 6.6 host (hardware GPU and WARP) for
 /// each 4-dword input set and invokes `check(backend, case_index, inputs, result_dword)`.
 fn run_cases(
@@ -262,6 +286,10 @@ fn run_cases_on(
     if ran == 0 && devices.iter().all(|&(_, warp)| !warp) {
         // A case for the hardware adapter alone, on a machine without one.
         eprintln!("no SM 6.6 hardware device; a hardware-only case not run");
+        return;
+    }
+    if ran == 0 && no_device_under_wine() {
+        eprintln!("{NO_DEVICE_UNDER_WINE}");
         return;
     }
     assert!(ran > 0, "no SM 6.6 device available ({devices:?})");

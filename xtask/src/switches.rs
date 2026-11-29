@@ -29,6 +29,18 @@ fn names(text: &str) -> BTreeSet<String> {
     found
 }
 
+/// Whether a shell script of `scripts` reads `name` from the environment:
+/// `$NAME` or `${NAME...}`, not followed by more of a longer name.
+fn read_by_script(name: &str, scripts: &[String]) -> bool {
+    let more = |b: u8| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_';
+    scripts.iter().any(|s| {
+        [format!("${name}"), format!("${{{name}")].iter().any(|read| {
+            s.match_indices(read.as_str())
+                .any(|(at, _)| s.as_bytes().get(at + read.len()).is_none_or(|&b| !more(b)))
+        })
+    })
+}
+
 /// The names of `documented` that no text of `sources` holds in quotes.
 fn unread<'a>(documented: &'a BTreeSet<String>, sources: &[String]) -> Vec<&'a str> {
     documented
@@ -63,7 +75,17 @@ fn documented_switches_are_read() {
         !documented.is_empty(),
         "no VICTORY_* names found in the Markdown files"
     );
-    let dead = unread(&documented, &sources);
+    // This fork's launcher scripts (linux/) read switches of their own,
+    // which no Rust source does (`VICTORY_GAME_DIR`, `VICTORY_HOME`, ...).
+    let scripts: Vec<String> = files
+        .iter()
+        .filter(|p| p.ends_with(".sh"))
+        .filter_map(read)
+        .collect();
+    let dead: Vec<&str> = unread(&documented, &sources)
+        .into_iter()
+        .filter(|name| !read_by_script(name, &scripts))
+        .collect();
     let report: Vec<String> = dead
         .iter()
         .map(|name| {
@@ -91,6 +113,16 @@ fn finds_whole_names_only() {
         found,
         ["VICTORY_LATE_WAIT", "VICTORY_LATE_WAITS", "VICTORY_X"]
     );
+}
+
+#[test]
+fn scripts_read_whole_names_only() {
+    let scripts = ["X=${VICTORY_HOME:-a} \"$VICTORY_SRC\"/b $VICTORY_EXEC".to_owned()];
+    assert!(read_by_script("VICTORY_HOME", &scripts));
+    assert!(read_by_script("VICTORY_SRC", &scripts));
+    assert!(read_by_script("VICTORY_EXEC", &scripts));
+    assert!(!read_by_script("VICTORY_EXE", &scripts));
+    assert!(!read_by_script("VICTORY_HOM", &scripts));
 }
 
 #[test]

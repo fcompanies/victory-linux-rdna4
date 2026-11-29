@@ -594,6 +594,10 @@ fn run(wide: bool, descriptor: Descriptor, pointers: u64, sort: bool) {
         }
         ran += 1;
     }
+    if ran == 0 && super::valu_tests::no_device_under_wine() {
+        eprintln!("{}", super::valu_tests::NO_DEVICE_UNDER_WINE);
+        return;
+    }
     assert!(ran > 0, "no SM 6.6 device available");
 }
 
@@ -772,6 +776,10 @@ fn a_picked_views_address_comes_from_the_hosts_table() {
             assert_eq!(out[0][2 * t..2 * t + 2], [0x1234_5600, 0x42], "{label} thread {t}");
         }
         ran += 1;
+    }
+    if ran == 0 && super::valu_tests::no_device_under_wine() {
+        eprintln!("{}", super::valu_tests::NO_DEVICE_UNDER_WINE);
+        return;
     }
     assert!(ran > 0, "no SM 6.6 device available");
 }

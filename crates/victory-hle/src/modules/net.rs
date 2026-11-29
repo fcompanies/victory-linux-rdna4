@@ -1106,6 +1106,13 @@ mod tests {
         // Windows 10's winhttp.dll); the HLE supplies those itself, so skip
         // them only when the host really lacks them.
         const NEWER_WINDOWS_ONLY: &[&str] = &["WinHttpGetProxySettingsEx"];
+        // Wine's ws2_32.dll has neither GetAddrInfoExA nor WSAConnectByList
+        // (Wine 11). Let through only in the CI's Wine job
+        // (`VICTORY_TEST_UNDER_WINE=1`, and ntdll really is Wine's); on
+        // Windows, or a local Wine run, a missing export still fails.
+        const MISSING_UNDER_WINE: &[&str] = &["GetAddrInfoExA", "WSAConnectByList"];
+        let wine_ci = std::env::var_os("VICTORY_TEST_UNDER_WINE").is_some_and(|v| v == "1")
+            && crate::host::function("ntdll.dll", "wine_get_version").is_some();
         for e in m.exports.iter().filter(|e| !e.name.starts_with('#')) {
             let dll = if e.name.starts_with("WinHttp") {
                 "winhttp.dll"
@@ -1114,6 +1121,10 @@ mod tests {
             };
             let present = crate::host::function(dll, e.name).is_some();
             if !present && NEWER_WINDOWS_ONLY.contains(&e.name) {
+                continue;
+            }
+            if !present && wine_ci && MISSING_UNDER_WINE.contains(&e.name) {
+                eprintln!("{dll} under Wine lacks {}; skipped", e.name);
                 continue;
             }
             assert!(present, "{dll} lacks {}", e.name);

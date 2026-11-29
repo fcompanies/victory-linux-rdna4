@@ -60,7 +60,9 @@ export VICTORY_KEYS="${VICTORY_KEYS-10:Enter,12:Enter,14:Enter}"
 # BENCH_CAPTURE=1: save frames as PNG (in-game: 2, 6, 30, 80, 200, 400 after the
 # world's first frame; before it every 16th). Off for timed runs: it costs time.
 if [ "${BENCH_CAPTURE:-0}" = 1 ]; then
-    export VICTORY_CAPTURE="Z:$(printf '%s' "$run/captures" | tr / '\\')"
+    # shellcheck disable=SC1003 # '\\' is tr's backslash, not an escaped quote
+    VICTORY_CAPTURE="Z:$(printf '%s' "$run/captures" | tr / '\\')"
+    export VICTORY_CAPTURE
     export VICTORY_CAPTURE_WORLD=1 VICTORY_CAPTURE_WORLD_ALSO="${VICTORY_CAPTURE_WORLD_ALSO-15,50,120,200,300,400,550,700,900,1200,1600,2200,3000}"
 fi
 [ -n "${BENCH_CAPTURE_FRAMES:-}" ] && export VICTORY_CAPTURE_FRAMES="$BENCH_CAPTURE_FRAMES"

@@ -1152,6 +1152,18 @@ impl Host {
         // SAFETY: a plain query.
         adapter.map_or(0, |a| unsafe { a.CheckInterfaceSupport(&IDXGIDevice::IID) }.unwrap_or(0))
     }
+
+    /// The software adapter's name if the device is on it (WARP, the
+    /// "Microsoft Basic Render Driver": flagged software, or Microsoft's
+    /// vendor and device IDs 0x1414:0x8c).
+    #[cfg(test)]
+    pub(crate) fn software_adapter(&self) -> Option<String> {
+        // SAFETY: a plain query.
+        let desc = unsafe { self.adapter.as_ref()?.GetDesc1() }.ok()?;
+        let software = desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0
+            || (desc.VendorId == 0x1414 && desc.DeviceId == 0x8c);
+        software.then(|| String::from_utf16_lossy(&desc.Description).trim_end_matches('\0').to_owned())
+    }
 }
 
 /// DXGI may return hardware for `EnumWarpAdapter` (notably under Proton).

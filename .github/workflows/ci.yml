@@ -1,5 +1,13 @@
 name: CI
 
+# What runs where, and why:
+# - Linux jobs build the way this fork is built and played: cross-compiled for
+#   x86_64-pc-windows-msvc with xwin, clang and lld-link, and the tests run
+#   under Wine, as the game runs under Proton.
+# - Windows jobs run the tests natively too, for breakage only Windows shows.
+# Every test skipped anywhere is listed below with its reason; none is skipped
+# for failing without one.
+
 on:
   pull_request:
   push:
@@ -14,53 +22,264 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  TARGET: x86_64-pc-windows-msvc
+  XWIN_VERSION: 0.10.0
+  XWIN_SHA256: d870eb4b2f390878af6da1ccd3cf321d22fcb72720984853b4be732ae597fc88
+  WINE_VERSION: 11.0.0.0~noble-1
+  # Skipped in every test run, Windows and Wine.
+  #
+  # writes_in_partly_committed_view_blocks_are_reported: checks that a page
+  # committed into a reserved view hole with no word from the runtime is
+  # reported. This fork holds every hole by default (VICTORY_HOLD_HOLES=1,
+  # watch.rs `hold_all_holes`), which by design does not look at such a hole
+  # again until the runtime tells of a change, so the test fails on Windows and
+  # Wine alike. It runs on its own below with VICTORY_HOLD_HOLES=0, the
+  # setting whose behaviour it checks.
+  SKIP_EVERYWHERE: >-
+    --skip watch::tests::writes_in_partly_committed_view_blocks_are_reported
+  # Skipped under Wine only (on top of SKIP_EVERYWHERE); all run on Windows.
+  #
+  # holes_are_known_until_the_runtime_tells: needs NtQueryVirtualMemory's
+  #   MemoryRegionInformationEx to flag placeholder reservations, which Wine
+  #   does not (watch.rs `placeholder` is never true there).
+  # a_kept_blob_past_the_link_limit_is_copied: needs NTFS's limit of 1024 hard
+  #   links to a file; Wine's temp folder is on a Linux file system without it.
+  # loads_binds_and_calls_probe: builds its fixture by starting the host's
+  #   cargo with a Windows path, which a test inside Wine cannot do.
+  # Tests that need a D3D12 device skip themselves under Wine (no GPU here, and
+  # Wine has no WARP) when VICTORY_TEST_UNDER_WINE=1, and say so.
+  SKIP_UNDER_WINE: >-
+    --skip watch::many_askers_tests::holes_are_known_until_the_runtime_tells
+    --skip modules::xgamesave::tests::a_kept_blob_past_the_link_limit_is_copied
+    --skip loads_binds_and_calls_probe
 
 jobs:
+  build:
+    name: Linux cross-build (release)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      # The version, target and components pinned in rust-toolchain.toml.
+      - run: rustup toolchain install
+      - uses: ./.github/actions/msvc-cross
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: build
+      - name: cargo build --release -p victory
+        run: cargo build --locked --release --target "$TARGET" -p victory
+      - name: The executable is a PE for x86-64
+        run: |
+          exe="target/$TARGET/release/victory.exe"
+          file "$exe"
+          file "$exe" | grep -q 'PE32+ executable.*x86-64'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: victory-exe
+          path: target/x86_64-pc-windows-msvc/release/victory.exe
+          if-no-files-found: error
+          retention-days: 3
+
   clippy:
-    name: Clippy
-    runs-on: windows-latest
+    name: Linux cross-Clippy
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
-      # The version and components pinned in rust-toolchain.toml.
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: clippy
+      # Checking does not link: no xwin. Build scripts and proc macros are
+      # built for the host, everything else for the Windows target.
       - name: Clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        env:
+          CARGO_FEATURE_PURE: 1
+        run: cargo clippy --locked --target "$TARGET" --workspace --all-targets -- -D warnings
       - name: Clippy, diagnostics build
-        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+        env:
+          CARGO_FEATURE_PURE: 1
+        run: cargo clippy --locked --target "$TARGET" --workspace --all-targets --all-features -- -D warnings
 
-  test-default:
-    name: Default tests
+  wine:
+    name: Wine tests (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: default
+            features: ""
+          - name: diagnostics
+            features: --all-features
+    env:
+      WINEPREFIX: ${{ github.workspace }}/../wineprefix
+      WINEDEBUG: -all
+      # No Mono or Gecko install prompts in the new prefix.
+      WINEDLLOVERRIDES: mscoree,mshtml=
+      # No Vulkan driver: no D3D12 device, as on any machine without a GPU
+      # (otherwise a software Vulkan driver, if the image has one, could be
+      # taken for one).
+      VK_DRIVER_FILES: /nonexistent/vulkan-icd.json
+      VK_ICD_FILENAMES: /nonexistent/vulkan-icd.json
+      VICTORY_TEST_UNDER_WINE: 1
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER: wine
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install
+      - uses: ./.github/actions/msvc-cross
+      - name: Wine from WineHQ
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo mkdir -pm755 /etc/apt/keyrings
+          sudo curl -fsSLo /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key
+          sudo curl -fsSLo /etc/apt/sources.list.d/winehq-noble.sources https://dl.winehq.org/wine-builds/ubuntu/dists/noble/winehq-noble.sources
+          sudo apt-get update -q
+          sudo apt-get install -y -q --install-recommends "winehq-stable=$WINE_VERSION" xvfb xauth
+          wine --version
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: wine-${{ matrix.name }}
+      - name: Build the tests
+        run: cargo test --locked --target "$TARGET" --workspace --exclude xtask ${{ matrix.features }} --no-run
+      - name: Make the Wine prefix
+        run: |
+          xvfb-run -a wineboot -i
+          wineserver -w
+      # One test at a time: the watch tests share the process's guards and
+      # its one submission's asking, and under Wine their timing lets
+      # parallel ones disturb each other. A display (Xvfb) for the tests that
+      # make windows. xtask, a host tool, is tested on Linux in `scripts`.
+      - name: Tests under Wine
+        run: >-
+          xvfb-run -a
+          cargo test --locked --target "$TARGET" --workspace --exclude xtask ${{ matrix.features }} --no-fail-fast
+          -- --test-threads=1 $SKIP_EVERYWHERE $SKIP_UNDER_WINE
+      - name: The partly committed view test, with every hole looked at again
+        env:
+          VICTORY_HOLD_HOLES: 0
+        run: >-
+          cargo test --locked --target "$TARGET" -p victory-gpu --lib ${{ matrix.features }}
+          -- --exact watch::tests::writes_in_partly_committed_view_blocks_are_reported
+
+  windows:
+    name: Windows tests (${{ matrix.name }})
     runs-on: windows-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: default
+            features: ""
+            threads: ""
+          - name: diagnostics
+            features: --all-features
+            threads: --test-threads=1
     steps:
       - uses: actions/checkout@v5
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-${{ matrix.name }}
       # Includes xtask's repository_passes_policy, the asset-policy check.
-      - run: cargo test --workspace --locked
+      # The depth-bounds test skips itself on WARP, the runner's only D3D12
+      # device, which claims depth bounds and does not apply them.
+      - name: Tests
+        shell: bash
+        run: >-
+          cargo test --locked --workspace ${{ matrix.features }} --no-fail-fast
+          -- ${{ matrix.threads }} $SKIP_EVERYWHERE
+      - name: The partly committed view test, with every hole looked at again
+        shell: bash
+        env:
+          VICTORY_HOLD_HOLES: 0
+        run: >-
+          cargo test --locked -p victory-gpu --lib ${{ matrix.features }}
+          -- --exact watch::tests::writes_in_partly_committed_view_blocks_are_reported
 
-  test-diagnostics:
-    name: Diagnostics tests
-    runs-on: windows-latest
-    timeout-minutes: 60
+  scripts:
+    name: Launcher, scripts and xtask
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
+      - name: shellcheck
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends shellcheck
+          shellcheck --version | head -2
+          shellcheck linux/*.sh linux/bench/*.sh .github/scripts/*.sh
+      - name: sh -n (dash)
+        run: for f in linux/*.sh linux/bench/*.sh .github/scripts/*.sh; do dash -n "$f"; done
+      - name: python3 -m py_compile
+        run: |
+          find linux -name '*.py' -print0 | PYTHONPYCACHEPREFIX="$RUNNER_TEMP/pycache" xargs -0 -n1 python3 -m py_compile
+      - name: run-victory.sh without VICTORY_GAME_DIR fails, and says why
+        run: |
+          set +e
+          out=$(env -i PATH="$PATH" HOME="$RUNNER_TEMP/home" dash linux/run-victory.sh 2>&1)
+          status=$?
+          set -e
+          printf '%s\n' "$out"
+          [ "$status" -ne 0 ] || { echo "::error::exited 0"; exit 1; }
+          printf '%s' "$out" | grep -q 'set VICTORY_GAME_DIR to your game folder' \
+            || { echo "::error::no message naming VICTORY_GAME_DIR"; exit 1; }
+      - name: run-victory.sh resolves a fake game folder (VICTORY_DRY_RUN=1)
+        run: |
+          set -eu
+          t="$RUNNER_TEMP/fake"
+          proton="$t/steam/steamapps/common/Proton - Experimental"
+          mkdir -p "$proton" "$t/game folder" "$t/userhome"
+          : > "$proton/proton"
+          : > "$t/game folder/game_scarlett_master.exe"
+          : > "$t/victory.exe"
+          out=$(env -i PATH="$PATH" HOME="$t/userhome" STEAM_ROOT="$t/steam" \
+            VICTORY_GAME_DIR="$t/game folder" VICTORY_EXE="$t/victory.exe" \
+            VICTORY_DRY_RUN=1 dash linux/run-victory.sh)
+          printf '%s\n' "$out"
+          want() {
+            printf '%s\n' "$out" | grep -qxF -- "$1" || { echo "::error::missing line: $1"; exit 1; }
+          }
+          win=$(printf 'Z:%s' "$t" | tr / '\\')
+          want "proton=$proton/proton"
+          want "victory=$t/victory.exe"
+          want "game=$t/game folder/game_scarlett_master.exe"
+          want "console=series-x"
+          want "prefix=$t/userhome/.local/share/victory/prefix"
+          want "VICTORY_GAME_DIR=$win\\game folder"
+          want "VICTORY_DATA_DIR=$win\\userhome\\.local\\share\\victory\\data"
+          want "VICTORY_THIN=1"
+          want "WINEDLLOVERRIDES=d3dcompiler_47=n"
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --workspace --all-features --locked -- --test-threads=1
+        with:
+          key: xtask
+      # The repository policy and the documented-switches check, natively.
+      - name: xtask tests
+        run: cargo test --locked -p xtask
+
+  privacy:
+    name: Privacy and no-binaries guard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: sh .github/scripts/privacy-guard.sh
 
   check:
-    needs: [clippy, test-default, test-diagnostics]
+    name: check
+    needs: [build, clippy, wine, windows, scripts, privacy]
     if: always()
-    runs-on: windows-latest
-    timeout-minutes: 60
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
-      - name: Require all three jobs to pass
+      - name: Require every job to pass
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          if ('${{ needs.clippy.result }}' -ne 'success' -or
-              '${{ needs.test-default.result }}' -ne 'success' -or
-              '${{ needs.test-diagnostics.result }}' -ne 'success') {
-            exit 1
-          }
+          echo "results: $RESULTS"
+          for r in $RESULTS; do
+            [ "$r" = success ] || exit 1
+          done
