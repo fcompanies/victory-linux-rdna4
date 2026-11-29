@@ -16,8 +16,15 @@ steady play.
 ## Current performance
 
 **About 30 fps in steady play, about 26 fps while the world streams in**, on
-the hardware below. That is real frames: no frame generation, no upscaling
-tricks beyond what the game itself does.
+the hardware below, with the defaults; **about 36.7 fps** in steady play with
+the opt-in `VICTORY_WC_NO_BACK=1 VICTORY_WC_NO_BACK_MIN_KB=1024` (being
+play-tested before it becomes a default, see below). That is real frames: no
+frame generation, no upscaling tricks beyond what the game itself does.
+
+Cutscene faces are now drawn right: the frozen and torn faces (mouths agape,
+teeth under the nose, glowing eyes) are fixed by two changes ported from the
+MJ26 fork (`VICTORY_TABLE_SLOT_WORDS` and `VICTORY_RAW_TYPED_LOADS`, both on
+under Wine).
 
 | | |
 |---|---|
@@ -78,11 +85,18 @@ cores.
 | Wine-specific fixes (memory queries, write-watch, hole questions) | ~27 |
 | Patched wineserver, vkd3d-proton CI build, list threading, card buffers | ~29 |
 | 4 list threads + 2 GB of write-through GPU memory (current defaults) | ~30.4 |
+| No write-back of write-combined memory, copies of 1 MB+ (`VICTORY_WC_NO_BACK=1`, opt-in, being play-tested) | ~36.7 |
+
+The face fix costs nothing measurable: 30.27/30.45 fps against 30.57/30.49
+without it, same RAM, VRAM and CPU. `VICTORY_WC_NO_BACK` measured 36.97 and
+36.35 fps against 30.38 and 30.28 off, with a clean image run.
 
 Things that were measured and **not** kept (each at least two runs a side):
 more or fewer landing threads, longer guard rests (worse: 28 and 25 fps),
 fetching shader results on a separate copy queue, upstream's scalar-join fix
-(#3593), and a faster store path that broke faces.
+(#3593), `VICTORY_WC_BAR=1` on top of `VICTORY_WC_NO_BACK` (38.4 and 38.7
+fps, but most cutscene frames came out black), and a faster store path that
+seemed to break faces (to be measured again now that the face bug is fixed).
 
 ## Requirements
 
@@ -258,6 +272,10 @@ at the top of each script.
 - [vkd3d-proton](https://github.com/HansKristian-Work/vkd3d-proton) and
   [Mesa RADV](https://docs.mesa3d.org/drivers/radv.html) documentation, for how
   D3D12 queues, heaps and memory types map onto the Linux driver.
+- The [MJ26 fork](https://github.com/MJ26gaming/victory-rdna4-linux-rt-MJ26)
+  (RX 9070 XT, Linux): ported its BC7 rotation fix (fxceless), the face
+  network fixes (Beqren: table slot words, raw typed loads) and the
+  write-combined memory switches.
 - [Wine bug 60868](https://bugs.winehq.org/show_bug.cgi?id=60868) and
   CachyOS/wine-cachyos#50, for the wineserver views patch.
 - The benchmark logs, the layer's timeline profiler (`VICTORY_TIMELINE`, debug
