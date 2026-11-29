@@ -41,7 +41,7 @@ while kill -0 "$leader" 2>/dev/null; do
     now_pid=$(game_pid)
     [ "$now_pid" = "$pid" ] || { pid=$now_pid; last_ticks=; }
     now_ns=$(date +%s%N)
-    rss= cpu= threads=
+    rss='' cpu='' threads=''
     if [ -n "$pid" ] && [ -r "/proc/$pid/stat" ]; then
         # utime + stime: fields 14 and 15, after the command name in brackets.
         ticks=$(sed 's/.*) //' "/proc/$pid/stat" | awk '{print $12 + $13}')
@@ -53,7 +53,7 @@ while kill -0 "$leader" 2>/dev/null; do
         last_ticks=$ticks
         last_ns=$now_ns
     fi
-    vram= gtt= busy= sclk=
+    vram='' gtt='' busy='' sclk=''
     if [ -n "$card" ]; then
         vram=$(( $(cat "$card/mem_info_vram_used") / 1048576 ))
         gtt=$(( $(cat "$card/mem_info_gtt_used") / 1048576 ))
