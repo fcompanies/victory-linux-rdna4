@@ -46,12 +46,18 @@ env:
   #   links to a file; Wine's temp folder is on a Linux file system without it.
   # loads_binds_and_calls_probe: builds its fixture by starting the host's
   #   cargo with a Windows path, which a test inside Wine cannot do.
+  # real_waits_are_recorded_with_who_ended_them (diagnostics only): needs the
+  #   test's own function names from its PDB through dbghelp. Wine 11's dbghelp
+  #   finds the PDB on the runner but returns no names (module+offset only),
+  #   though the same Wine version resolves them in a local run; not understood
+  #   yet. It runs in the Windows diagnostics job.
   # Tests that need a D3D12 device skip themselves under Wine (no GPU here, and
   # Wine has no WARP) when VICTORY_TEST_UNDER_WINE=1, and say so.
   SKIP_UNDER_WINE: >-
     --skip watch::many_askers_tests::holes_are_known_until_the_runtime_tells
     --skip modules::xgamesave::tests::a_kept_blob_past_the_link_limit_is_copied
     --skip loads_binds_and_calls_probe
+    --skip timeline::report::tests::real_waits_are_recorded_with_who_ended_them
 
 jobs:
   build:
@@ -130,36 +136,46 @@ jobs:
       - run: rustup toolchain install
       - uses: ./.github/actions/msvc-cross
       - name: Wine from WineHQ
+        timeout-minutes: 15
         run: |
           sudo dpkg --add-architecture i386
           sudo mkdir -pm755 /etc/apt/keyrings
-          sudo curl -fsSLo /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key
-          sudo curl -fsSLo /etc/apt/sources.list.d/winehq-noble.sources https://dl.winehq.org/wine-builds/ubuntu/dists/noble/winehq-noble.sources
-          sudo apt-get update -q
-          sudo apt-get install -y -q --install-recommends "winehq-stable=$WINE_VERSION" xvfb xauth
+          sudo curl -fsSL --retry 3 --max-time 60 -o /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key
+          sudo curl -fsSL --retry 3 --max-time 60 -o /etc/apt/sources.list.d/winehq-noble.sources https://dl.winehq.org/wine-builds/ubuntu/dists/noble/winehq-noble.sources
+          apt="-o Acquire::Retries=3 -o Acquire::http::Timeout=60"
+          sudo apt-get $apt update -q
+          sudo apt-get $apt install -y -q --install-recommends "winehq-stable=$WINE_VERSION" xvfb xauth
           wine --version
       - uses: Swatinem/rust-cache@v2
         with:
           key: wine-${{ matrix.name }}
       - name: Build the tests
+        timeout-minutes: 45
         run: cargo test --locked --target "$TARGET" --workspace --exclude xtask ${{ matrix.features }} --no-run
       - name: Make the Wine prefix
+        timeout-minutes: 5
         run: |
-          xvfb-run -a wineboot -i
-          wineserver -w
+          timeout 3m xvfb-run -a wineboot -i
+          timeout 1m wineserver -w
       # One test at a time: the watch tests share the process's guards and
       # its one submission's asking, and under Wine their timing lets
       # parallel ones disturb each other. A display (Xvfb) for the tests that
       # make windows. xtask, a host tool, is tested on Linux in `scripts`.
+      # A hung test ends the step after 30 minutes instead of the job's 90
+      # (the whole run takes about 2 minutes).
       - name: Tests under Wine
+        timeout-minutes: 35
         run: >-
+          timeout --kill-after=1m 30m
           xvfb-run -a
           cargo test --locked --target "$TARGET" --workspace --exclude xtask ${{ matrix.features }} --no-fail-fast
           -- --test-threads=1 $SKIP_EVERYWHERE $SKIP_UNDER_WINE
       - name: The partly committed view test, with every hole looked at again
         env:
           VICTORY_HOLD_HOLES: 0
+        timeout-minutes: 10
         run: >-
+          timeout --kill-after=1m 5m
           cargo test --locked --target "$TARGET" -p victory-gpu --lib ${{ matrix.features }}
           -- --exact watch::tests::writes_in_partly_committed_view_blocks_are_reported
 
@@ -188,6 +204,7 @@ jobs:
       # device, which claims depth bounds and does not apply them.
       - name: Tests
         shell: bash
+        timeout-minutes: 45
         run: >-
           cargo test --locked --workspace ${{ matrix.features }} --no-fail-fast
           -- ${{ matrix.threads }} $SKIP_EVERYWHERE
