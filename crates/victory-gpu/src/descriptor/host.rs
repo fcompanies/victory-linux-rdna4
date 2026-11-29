@@ -2980,6 +2980,7 @@ impl HostHeap {
     }
 
     /// What slot `index` views.
+    #[cfg(feature = "diagnostics")]
     fn kept_in(&self, index: u32) -> Option<ID3D12Resource> {
         self.kept.get(index as usize)?.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }

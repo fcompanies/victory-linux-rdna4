@@ -2138,7 +2138,7 @@ pub fn title_memory_allocated(at: usize, len: usize) {
 /// [`title_memory_remapped`]), which no title we know does.
 pub(crate) fn look_at_holes() {
     const PARTS: usize = 100;
-    if crate::frame::current() % 300 == 0 {
+    if crate::frame::current().is_multiple_of(300) {
         let [placeholder, other, there] = std::array::from_fn(|i| HOLE_KINDS[i].swap(0, std::sync::atomic::Ordering::Relaxed));
         tracing::info!(placeholder, other, there, "unsure blocks asked about over 300 frames: holes in placeholders, other holes, memory there");
     }
@@ -2824,7 +2824,7 @@ fn guard(start: usize, end: usize) -> Option<Vec<usize>> {
             hole_kind(1);
         }
     }
-    drop(_spent);
+    { let _ended = _spent; }
     if !hold.is_empty() {
         let g = guards_timed();
         // (Nothing told of a change since the questions: else asked again
@@ -3344,7 +3344,7 @@ fn uncommitted_end_cached(block: usize) -> usize {
     let epoch = {
         let mut known = HOLES_KNOWN.lock().unwrap_or_else(|e| e.into_inner());
         if known.frame != frame {
-            if frame % 300 == 0 && known.frame != u64::MAX {
+            if frame.is_multiple_of(300) && known.frame != u64::MAX {
                 use std::sync::atomic::Ordering::Relaxed;
                 let [hits, asked] = [0, 1].map(|i| HOLE_ASKS[i].swap(0, Relaxed));
                 tracing::info!(hits, asked, "questions about holes over 300 frames: answered from the frame's answers, asked the kernel");
@@ -3899,7 +3899,7 @@ pub fn title_memory_reading_now() -> Option<Reading> {
 /// write access is given back.
 pub fn title_memory_remapped(at: usize, len: usize) {
     crate::texback::remapped(at, len);
-    open(&mut title_memory_changed(at, len), at, at.saturating_add(len));
+    open(&title_memory_changed(at, len), at, at.saturating_add(len));
 }
 
 /// The runtime is about to unmap title memory `[at, at + len)`: it is

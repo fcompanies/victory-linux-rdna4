@@ -679,7 +679,7 @@ pub(crate) fn card_dirty(sent_as: u64) -> Vec<(Arc<Shadow>, Vec<(usize, usize)>)
     if card_touched_on() {
         let ids = std::mem::take(&mut *TOUCHED.lock().unwrap_or_else(|e| e.into_inner()));
         static CALLS: AtomicU64 = AtomicU64::new(0);
-        let sweep = CALLS.fetch_add(1, Ordering::Relaxed) % 512 == 0;
+        let sweep = CALLS.fetch_add(1, Ordering::Relaxed).is_multiple_of(512);
         let shadows: Vec<Arc<Shadow>> = {
             let mut by_id = CARDED_BY_ID.lock().unwrap_or_else(|e| e.into_inner());
             let by_id = by_id.get_or_insert_with(Default::default);
