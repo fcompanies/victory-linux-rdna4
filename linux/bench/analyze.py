@@ -67,12 +67,49 @@ def steady_seconds(run):
     return min(fps[-1][0] - done, fps[-1][0] - (start + WINDOW[1]))
 
 
+def usage(run, steady_from):
+    """Resource use over steady play from <run>/usage.csv (sample.sh)."""
+    path = Path(run) / "usage.csv"
+    if not path.exists():
+        return []
+    rows = []
+    for line in path.read_text().splitlines()[1:]:
+        cells = line.split(",")
+        if len(cells) < 10 or not cells[0]:
+            continue
+        rows.append([float(c) if c else None for c in cells])
+    rows = [r for r in rows if r[0] >= steady_from]
+    if not rows:
+        return ["  resources: no samples in steady play"]
+
+    def col(i):
+        return [r[i] for r in rows if r[i] is not None]
+
+    def stat(i, unit, scale=1.0, digits=0):
+        v = col(i)
+        if not v:
+            return "?"
+        return f"{statistics.median(v) * scale:.{digits}f}{unit} (peak {max(v) * scale:.{digits}f})"
+
+    total = col(9)
+    return [
+        f"  resources (steady, {len(rows)} samples): game RAM {stat(1, ' GB', 1 / 1024, 1)}, "
+        f"system RAM used {stat(8, ' GB', 1 / 1024, 1)} of {max(total) / 1024 if total else 0:.0f} GB",
+        f"             game CPU {stat(2, ' %')} of one core = {stat(2, ' cores', 0.01, 1)}, {stat(3, ' threads')}",
+        f"             VRAM {stat(4, ' GB', 1 / 1024, 1)}, GTT {stat(5, ' GB', 1 / 1024, 1)}, "
+        f"GPU busy {stat(6, ' %')}, GPU clock {stat(7, ' MHz')}",
+    ]
+
+
 def summarize(run):
     lines = [ANSI.sub("", l) for l in (Path(run) / "log.txt").read_text(errors="replace").splitlines()]
     fps = [(when(m[1]), float(m[2]), float(m[3]), float(m[4]), int(m[5])) for l in lines if (m := FPS.match(l))]
     start = next((t for t, *_, d in fps if d >= MIN_DRAWS), None)
     first = fps[0][0] if fps else None
     out = [f"run {Path(run).name}"]
+    info = Path(run) / "info.txt"
+    if info.exists() and "INVALID" in info.read_text():
+        out[0] += "   ** INVALID: the miner ran during it **"
     if start is None:
         out.append(f"  no gameplay reached ({len(fps)} stats lines; most draws/frame {max((d for *_, d in fps), default=0)})")
         return "\n".join(out), None
@@ -114,6 +151,7 @@ def summarize(run):
         out.append(f"  window {WINDOW[0]:.0f}-{WINDOW[1]:.0f} s after gameplay: {w_frames / w_secs:.2f} fps, median {statistics.median(f[2] for f in win):.1f} ms, worst {max(f[2] for f in win):.0f} ms")
     else:
         out.append(f"  window {WINDOW[0]:.0f}-{WINDOW[1]:.0f} s after gameplay: not reached")
+    out.extend(usage(run, start + OPENING))
     counts = {k: sum(1 for l in lines if v in l) for k, v in WARNINGS.items()}
     out.append("  warnings: " + ", ".join(f"{k} {n}" for k, n in counts.items()))
     rec = [(when(m[1]), float(m[2]), float(m[3])) for l in lines if (m := REC.match(l))]

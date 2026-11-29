@@ -40,17 +40,34 @@ of the current defaults:
 | Worst frame, steady window | 34 ms | 34 ms |
 | While the world streams in (first 110 s) | 26.5 fps | 25.7 fps |
 
+### Resource use
+
+Recorded by the benchmark every 2 s (`linux/bench/sample.sh`), median over
+steady play of one run of the current defaults:
+
+| | |
+|---|---|
+| Game RAM (resident) | 12.5 GB |
+| System RAM in use (whole machine) | 21.7 of 31 GB |
+| VRAM | 12.3 of 16 GB |
+| GTT (system memory mapped for the GPU) | 5.1 GB |
+| CPU | 10.2 cores busy of 16 threads (162 threads in the game process) |
+| GPU busy (amdgpu `gpu_busy_percent`) | 100 %, at about 3.34 GHz |
+
+So plan on **at least 16 GB of VRAM and 32 GB of RAM**, and a CPU with 8 fast
+cores.
+
 ### Where the time goes
 
-- **The GPU is not the limit.** It is busy about 15.5 ms of each ~33 ms frame
-  and idle the rest.
+- **The GPU is busy, but its drawing is not the limit.** The driver reports it
+  100 % busy (that counter includes copies and waits on any queue), while the
+  layer's GPU timestamps measure about 15.5 ms of rendering in each ~33 ms frame.
 - **The CPU side is.** The layer copies the game's memory to the GPU and back
   every frame: about 75 MB up and 30 MB of shader results merged back. The
   game's own threads also fault on guarded memory a few hundred times a frame,
   and each fault costs tens of microseconds under Wine.
-- Frames are paced on a 16.7 ms tick, so any frame that needs 17-33 ms of work
-  is shown at 33.3 ms. Gains that do not bring a frame under 16.7 ms barely
-  move the fps figure, even when they make frames faster.
+- The 33 ms is real work, not a cap: removing the game's own 30 fps limiter
+  and presenting without vsync both leave it at 30 fps (30.2 and 30.6).
 
 ### How it got here
 

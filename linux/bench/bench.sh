@@ -91,6 +91,8 @@ if [ -n "${BENCH_PULSE_LIB:-}" ]; then export VICTORY_EXTRA_LIBS="$BENCH_PULSE_L
 setsid sh "$LAUNCHER" > "$run/log.txt" 2>&1 &
 leader=$!
 echo "bench: run $run (pid $leader), $secs s"
+# RAM, CPU, VRAM and GPU use beside it (sample.sh, into usage.csv).
+sh "$HERE/sample.sh" "$run" "$leader" &
 
 waited=0
 while [ "$waited" -lt "$secs" ] && kill -0 "$leader" 2>/dev/null; do
