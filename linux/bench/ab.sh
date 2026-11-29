@@ -14,6 +14,11 @@ B=${BENCH_DIR:-$VICTORY_HOME/bench}
 PY=${PYTHON:-python3}
 secs=${1:?usage: ab.sh <seconds> <label>=<env> ...}
 shift
+# Each run also takes screenshots (BENCH_SHOTS: through the opening cutscene,
+# then gameplay) and stops after 30 s of steady play (BENCH_STEADY_S); with
+# ImageMagick, a contact sheet per run lands in <run>/shots.jpg.
+export BENCH_SHOTS="${BENCH_SHOTS-45 55 65 75 85 95 105 150 220}"
+export BENCH_STEADY_S="${BENCH_STEADY_S-30}"
 runs=""
 for arm in "$@"; do
     label=${arm%%=*}
@@ -24,6 +29,10 @@ for arm in "$@"; do
     # shellcheck disable=SC2012 # run folders are named by date: the last in ls order is the newest
     run=$(ls -d "$B"/runs/*-"$label" | tail -1)
     runs="$runs $run"
+    if command -v montage > /dev/null && ls "$run/shots"/shot-*.png > /dev/null 2>&1; then
+        montage "$run/shots"/shot-*.png -tile 5x -geometry 384x216+2+2 "$run/shots.jpg" 2> /dev/null &&
+            echo "   sheet: $run/shots.jpg"
+    fi
     sleep 10
 done
 # shellcheck disable=SC2086

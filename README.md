@@ -86,6 +86,7 @@ cores.
 | Patched wineserver, vkd3d-proton CI build, list threading, card buffers | ~29 |
 | 4 list threads + 2 GB of write-through GPU memory (current defaults) | ~30.4 |
 | No write-back of write-combined memory, copies of 1 MB+ (`VICTORY_WC_NO_BACK=1`, opt-in, being play-tested) | ~36.7 |
+| Faulting stores done beside the guards (`VICTORY_STORE_BESIDE=1`, opt-in, being play-tested) | ~37.5 |
 
 The face fix costs nothing measurable: 30.27/30.45 fps against 30.57/30.49
 without it, same RAM, VRAM and CPU. `VICTORY_WC_NO_BACK` measured 36.97 and
@@ -94,9 +95,19 @@ without it, same RAM, VRAM and CPU. `VICTORY_WC_NO_BACK` measured 36.97 and
 Things that were measured and **not** kept (each at least two runs a side):
 more or fewer landing threads, longer guard rests (worse: 28 and 25 fps),
 fetching shader results on a separate copy queue, upstream's scalar-join fix
-(#3593), `VICTORY_WC_BAR=1` on top of `VICTORY_WC_NO_BACK` (38.4 and 38.7
-fps, but most cutscene frames came out black), and a faster store path that
-seemed to break faces (to be measured again now that the face bug is fixed).
+(#3593), and `VICTORY_WC_BAR=1` on top of `VICTORY_WC_NO_BACK` (38.4 and 38.7
+fps, but most cutscene frames came out black). `VICTORY_STORE_BESIDE=1` had
+been turned down for breaking faces; with the face fix it measures 37.70 and
+37.41 fps against 37.04 and 36.60, with the faces right.
+
+Picture fixes from the MJ26 fork with no measurable cost (37.6 fps either
+way): bake draws of threaded lists translated in order (`VICTORY_THIN_BAKE`,
+2 by default; it kept blocks of coloured noise out of clothes), and the
+decoration bake's 51 programs known by name (a list of four hashes missed
+the one cutscene faces are baked with).
+
+The benchmark takes screenshots with the release build while it measures
+(`BENCH_SHOTS`), so every timed run is also checked by eye.
 
 ## Requirements
 

@@ -28,6 +28,11 @@
 #   BENCH_CAPTURE_FRAMES=...               more frames to save, by number
 #   BENCH_STEADY_S=60                      stop once streaming is done and this many
 #                                          seconds of steady play followed (0: run all <seconds>)
+#   BENCH_SHOTS="45 55 65"                 screenshots of the headless display at these
+#                                          seconds after the start, into <run>/shots
+#                                          (weston-screenshooter: a few ms each, so a
+#                                          timed run of the release build checks the
+#                                          picture too)
 #   BENCH_PULSE_LIB=<folder>               a libpulse folder for LD_LIBRARY_PATH, if needed
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -56,6 +61,7 @@ ln -sfn "$B/cache" "$B/work/cache"
 ln -sfn "$B/prefix" "$B/work/prefix"
 
 export VICTORY_BENCH_DIR="$B/work"
+[ -n "${BENCH_SHOTS:-}" ] && export VICTORY_WESTON_DEBUG=1
 export VICTORY_KEYS="${VICTORY_KEYS-10:Enter,12:Enter,14:Enter}"
 # BENCH_CAPTURE=1: save frames as PNG (in-game: 2, 6, 30, 80, 200, 400 after the
 # world's first frame; before it every 16th). Off for timed runs: it costs time.
@@ -93,6 +99,24 @@ leader=$!
 echo "bench: run $run (pid $leader), $secs s"
 # RAM, CPU, VRAM and GPU use beside it (sample.sh, into usage.csv).
 sh "$HERE/sample.sh" "$run" "$leader" &
+# Screenshots (BENCH_SHOTS): weston started with --debug for weston-screenshooter.
+if [ -n "${BENCH_SHOTS:-}" ]; then
+    mkdir -p "$run/shots"
+    (
+        cd "$run/shots" || exit
+        start=$(date +%s)
+        for t in $BENCH_SHOTS; do
+            while [ $(($(date +%s) - start)) -lt "$t" ]; do
+                kill -0 "$leader" 2>/dev/null || exit
+                sleep 1
+            done
+            XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)} WAYLAND_DISPLAY=wayland-victory \
+                weston-screenshooter > /dev/null 2>&1 && for f in wayland-screenshot-*.png; do
+                    [ -f "$f" ] && mv "$f" "shot-$(printf %04d "$t").png"
+                done
+        done
+    ) &
+fi
 
 waited=0
 while [ "$waited" -lt "$secs" ] && kill -0 "$leader" 2>/dev/null; do

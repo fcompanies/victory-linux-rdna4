@@ -165,7 +165,7 @@ if [ -z "${DISPLAY:-}" ] || [ ! -S "/tmp/.X11-unix/X${DISPLAY#:}" ]; then
     export WAYLAND_DISPLAY=wayland-victory
     before=$(ls /tmp/.X11-unix 2>/dev/null || true)
     weston --backend=headless --renderer=gl --width=1920 --height=1080 \
-        --socket="$WAYLAND_DISPLAY" --xwayland --idle-time=0 --no-config \
+        --socket="$WAYLAND_DISPLAY" --xwayland --idle-time=0 --no-config ${VICTORY_WESTON_DEBUG:+--debug} \
         > "${TMPDIR:-/tmp}/victory-weston.log" 2>&1 &
     WESTON_PID=$!
     trap 'kill "$WESTON_PID" 2>/dev/null || true' EXIT INT TERM
