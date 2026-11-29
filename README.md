@@ -13,6 +13,60 @@ steady play.
 > your own, legally obtained copy of the game. This project is not affiliated
 > with, endorsed by or connected to the game's developer or publisher.
 
+## Current performance
+
+**About 30 fps in steady play, about 26 fps while the world streams in**, on
+the hardware below. That is real frames: no frame generation, no upscaling
+tricks beyond what the game itself does.
+
+| | |
+|---|---|
+| GPU | AMD Radeon RX 9070 XT, 16 GB (RDNA 4, RADV GFX1201) |
+| CPU | AMD Ryzen 7 9800X3D (8 cores / 16 threads) |
+| OS / driver | Linux, Mesa RADV 26.2 |
+| Runtime | Proton Experimental, vkd3d-proton (a recent CI build) |
+| Game | Xbox Series build 1.0.2.1, Series X profile, 1920x1080 output |
+
+### Benchmark
+
+`linux/bench/bench.sh` plays from a fixed save, headless: the opening
+cutscene, then the world streaming in, then steady play. Two back-to-back runs
+of the current defaults:
+
+| | Run 1 | Run 2 |
+|---|---|---|
+| Steady play | 30.6 fps | 30.2 fps |
+| Steady frame time (median) | 32.7 ms | 33.0 ms |
+| Worst frame, steady window | 34 ms | 34 ms |
+| While the world streams in (first 110 s) | 26.5 fps | 25.7 fps |
+
+### Where the time goes
+
+- **The GPU is not the limit.** It is busy about 15.5 ms of each ~33 ms frame
+  and idle the rest.
+- **The CPU side is.** The layer copies the game's memory to the GPU and back
+  every frame: about 75 MB up and 30 MB of shader results merged back. The
+  game's own threads also fault on guarded memory a few hundred times a frame,
+  and each fault costs tens of microseconds under Wine.
+- Frames are paced on a 16.7 ms tick, so any frame that needs 17-33 ms of work
+  is shown at 33.3 ms. Gains that do not bring a frame under 16.7 ms barely
+  move the fps figure, even when they make frames faster.
+
+### How it got here
+
+| Stage | Steady fps |
+|---|---|
+| Starting point (upstream defaults under Proton) | ~18 |
+| Release build without diagnostics | ~24 |
+| Wine-specific fixes (memory queries, write-watch, hole questions) | ~27 |
+| Patched wineserver, vkd3d-proton CI build, list threading, card buffers | ~29 |
+| 4 list threads + 2 GB of write-through GPU memory (current defaults) | ~30.4 |
+
+Things that were measured and **not** kept (each at least two runs a side):
+more or fewer landing threads, longer guard rests (worse: 28 and 25 fps),
+fetching shader results on a separate copy queue, upstream's scalar-join fix
+(#3593), and a faster store path that broke faces.
+
 ## Requirements
 
 - Linux (x86-64), a CPU with AVX2.
@@ -162,11 +216,35 @@ at the top of each script.
 
 ## Known issues
 
-- Steady play is about **30 fps**.
+- **Faces in cutscenes are distorted** (stretched nose and jaw, some faces
+  black). It shows in every benchmark run, including builds from before this
+  fork's changes. Ruled out so far: the memory-copy settings, the AMD float
+  shortcuts, the 64-lane wave handling, the blend-shape compute passes and
+  stale texture copies. The faces are posed in the skinning mesh shaders
+  (`MSR_VS_TransformSkin`), which is where the search continues.
 - Textures stream in late: character skin can look black for several seconds
   until its textures load.
-- Some flicker (trees, signs and far objects in places).
+- Steady play is about 30 fps (see above); 60 needs frames under 16.7 ms of work.
 - Ray tracing is off.
+
+## Resources consulted
+
+- The [Marvisak/VIctory](https://github.com/Marvisak/VIctory) issue tracker and
+  pull requests (also readable through its public mirror at
+  [git.gtahub.st](https://git.gtahub.st/github/Marvisak--VIctory)), for fixes to
+  port and reports from other GPUs. Ported: #3817 (engine detail switches) and
+  fxceless #1506/#1507 (AMD 64-bit fixes). Tested and not kept: #3593.
+- [AMD RDNA 2 Instruction Set Architecture](https://www.amd.com/content/dam/amd/en/documents/radeon-tech-docs/instruction-set-architectures/rdna2-shader-instruction-set-architecture.pdf)
+  reference guide, for the console's GPU instructions.
+- [DirectX Shader Compiler DXIL reference](https://github.com/microsoft/DirectXShaderCompiler/blob/main/docs/DXIL.rst)
+  and the Direct3D 12 documentation, for what the translated shaders become.
+- [vkd3d-proton](https://github.com/HansKristian-Work/vkd3d-proton) and
+  [Mesa RADV](https://docs.mesa3d.org/drivers/radv.html) documentation, for how
+  D3D12 queues, heaps and memory types map onto the Linux driver.
+- [Wine bug 60868](https://bugs.winehq.org/show_bug.cgi?id=60868) and
+  CachyOS/wine-cachyos#50, for the wineserver views patch.
+- The benchmark logs, the layer's timeline profiler (`VICTORY_TIMELINE`, debug
+  build) and `perf`, for every number in this README.
 
 ## Credits
 
