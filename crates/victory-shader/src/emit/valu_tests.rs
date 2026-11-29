@@ -440,6 +440,9 @@ const fn mubuf(op: u16, vdata: u8, srsrc: u8) -> [u32; 2] {
 #[test]
 fn a_tables_typed_d16_view_asks_whether_it_is_an_integer_one() {
     use super::SLOT_STRIDES;
+    // With the table slot words switch on, as under Wine (it is off by default
+    // elsewhere): for this test's thread only.
+    let was_words = super::lower::TEST_TABLE_SLOT_WORDS.replace(Some(true));
     let load = |op| {
         let mut body = buffer_store_dword(1, 8, 0).to_vec();
         body.extend(mubuf(op, 0, 8));
@@ -454,6 +457,7 @@ fn a_tables_typed_d16_view_asks_whether_it_is_an_integer_one() {
     // tbuffer_load_format_d16_xy, 16_16_UINT.
     let shader = tbuffer_load_of_v1(9, 27);
     assert!(!strides(&shader), "a tbuffer load has its format: {:?}", shader.root_srvs);
+    super::lower::TEST_TABLE_SLOT_WORDS.set(was_words);
 }
 
 #[test]
